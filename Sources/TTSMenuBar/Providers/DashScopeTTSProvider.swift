@@ -4,7 +4,6 @@ final class DashScopeTTSProvider: TTSProvider {
     let displayName = "阿里云百炼 / DashScope"
 
     private let realtimeHost = "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"
-    private let inferenceHost = "wss://dashscope.aliyuncs.com/api-ws/v1/inference"
 
     func synthesizeStream(_ request: TTSRequest, apiKey: String) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
@@ -53,73 +52,11 @@ final class DashScopeTTSProvider: TTSProvider {
                 transport: .http,
                 supportsInstruction: true,
                 notes: "质量优先。第一版仅列出元数据。"
-            ),
-            TTSModel(
-                id: "sambert-zhide-v1",
-                name: "Sambert 知德",
-                transport: .webSocket,
-                supportsInstruction: false,
-                notes: "新闻男声，单向流式输出。"
-            ),
-            TTSModel(
-                id: "sambert-zhida-v1",
-                name: "Sambert 知达",
-                transport: .webSocket,
-                supportsInstruction: false,
-                notes: "中文合成音色，单向流式输出。"
-            ),
-            TTSModel(
-                id: "sambert-zhishu-v1",
-                name: "Sambert 知姝",
-                transport: .webSocket,
-                supportsInstruction: false,
-                notes: "中文合成音色，单向流式输出。"
-            ),
-            TTSModel(
-                id: "sambert-zhiyue-v1",
-                name: "Sambert 知悦",
-                transport: .webSocket,
-                supportsInstruction: false,
-                notes: "中文合成音色，单向流式输出。"
-            ),
-            TTSModel(
-                id: "sambert-eva-v1",
-                name: "Sambert Eva",
-                transport: .webSocket,
-                supportsInstruction: false,
-                notes: "英文/中英合成音色，单向流式输出。"
-            ),
-            TTSModel(
-                id: "sambert-zhichu-v1",
-                name: "Sambert 知厨",
-                transport: .webSocket,
-                supportsInstruction: false,
-                notes: "新闻播报/特色男声，单向流式输出。"
-            ),
-            TTSModel(
-                id: "sambert-zhinan-v1",
-                name: "Sambert 知楠",
-                transport: .webSocket,
-                supportsInstruction: false,
-                notes: "通用广告男声，单向流式输出。"
-            ),
-            TTSModel(
-                id: "sambert-zhiqi-v1",
-                name: "Sambert 知琪",
-                transport: .webSocket,
-                supportsInstruction: false,
-                notes: "通用温柔女声，单向流式输出。"
             )
         ]
     }
 
     func listVoices(model: String) -> [TTSVoice] {
-        if model.hasPrefix("sambert-") {
-            return [
-                TTSVoice(id: model, name: "模型内置音色", language: "中文/英文")
-            ]
-        }
-
         if model.hasPrefix("cosyvoice") {
             return [
                 TTSVoice(id: "longxiaochun", name: "龙小淳", language: "中文"),
@@ -166,11 +103,6 @@ final class DashScopeTTSProvider: TTSProvider {
         guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw TTSProviderError.emptyAPIKey
         }
-        if request.model.hasPrefix("sambert-") {
-            try await runSambertSynthesis(request: request, apiKey: apiKey, continuation: continuation)
-            return
-        }
-
         guard request.model.contains("-realtime") else {
             throw TTSProviderError.unsupportedModel(request.model)
         }
@@ -223,97 +155,6 @@ final class DashScopeTTSProvider: TTSProvider {
             "session": session
         ]
         try await send(payload, webSocket: webSocket)
-    }
-
-    private func runSambertSynthesis(
-        request: TTSRequest,
-        apiKey: String,
-        continuation: AsyncThrowingStream<Data, Error>.Continuation
-    ) async throws {
-        guard let url = URL(string: inferenceHost) else {
-            throw TTSProviderError.invalidServerURL
-        }
-
-        var urlRequest = URLRequest(url: url)
-        urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        urlRequest.setValue("TTSMenuBar/0.1", forHTTPHeaderField: "user-agent")
-
-        let webSocket = URLSession.shared.webSocketTask(with: urlRequest)
-        webSocket.resume()
-
-        try await sendSambertRunTask(request, webSocket: webSocket)
-
-        do {
-            while !Task.isCancelled {
-                let message = try await webSocket.receive()
-                switch message {
-                case .data(let audio):
-                    continuation.yield(audio)
-                case .string(let text):
-                    try handleSambertEvent(text, continuation: continuation)
-                @unknown default:
-                    break
-                }
-            }
-        } catch {
-            webSocket.cancel(with: .normalClosure, reason: nil)
-            throw error
-        }
-    }
-
-    private func sendSambertRunTask(_ request: TTSRequest, webSocket: URLSessionWebSocketTask) async throws {
-        let taskID = UUID().uuidString
-        let payload: [String: Any] = [
-            "header": [
-                "action": "run-task",
-                "task_id": taskID,
-                "streaming": "out"
-            ],
-            "payload": [
-                "task_group": "audio",
-                "task": "tts",
-                "function": "SpeechSynthesizer",
-                "model": request.model,
-                "parameters": [
-                    "text_type": "PlainText",
-                    "format": "pcm",
-                    "sample_rate": 24_000,
-                    "volume": min(max(request.volume, 0), 100),
-                    "rate": min(max(request.speed, 0.5), 2.0),
-                    "pitch": min(max(request.pitch, 0.5), 2.0),
-                    "word_timestamp_enabled": false,
-                    "phoneme_timestamp_enabled": false
-                ],
-                "input": [
-                    "text": request.text
-                ]
-            ]
-        ]
-
-        try await send(payload, webSocket: webSocket)
-    }
-
-    private func handleSambertEvent(
-        _ text: String,
-        continuation: AsyncThrowingStream<Data, Error>.Continuation
-    ) throws {
-        guard let data = text.data(using: .utf8),
-              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let header = json["header"] as? [String: Any],
-              let event = header["event"] as? String else {
-            return
-        }
-
-        switch event {
-        case "task-finished":
-            continuation.finish()
-        case "task-failed":
-            let code = header["error_code"] as? String ?? "DashScopeError"
-            let message = header["error_message"] as? String ?? "Sambert 语音合成失败。"
-            throw TTSProviderError.serverError("\(code): \(message)")
-        default:
-            break
-        }
     }
 
     private func sendText(_ text: String, webSocket: URLSessionWebSocketTask) async throws {
