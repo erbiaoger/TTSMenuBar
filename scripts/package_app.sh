@@ -47,6 +47,8 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
   <string>TTSMenuBar</string>
   <key>CFBundleIconFile</key>
   <string>TTSMenuBar</string>
+  <key>CFBundleIconName</key>
+  <string>TTSMenuBar</string>
   <key>CFBundleIdentifier</key>
   <string>com.local.TTSMenuBar</string>
   <key>CFBundleInfoDictionaryVersion</key>
