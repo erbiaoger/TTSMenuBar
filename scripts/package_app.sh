@@ -3,6 +3,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR="$ROOT_DIR/.build/app/TTSMenuBar.app"
+INSTALL_DIR="/Users/zhangzhiyu/Applications"
+INSTALLED_APP_DIR="$INSTALL_DIR/TTSMenuBar.app"
+TEMP_INSTALLED_APP_DIR="$INSTALL_DIR/TTSMenuBar.app.tmp"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 
@@ -47,3 +50,11 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
 PLIST
 
 echo "Created $APP_DIR"
+
+mkdir -p "$INSTALL_DIR"
+rm -rf "$TEMP_INSTALLED_APP_DIR"
+cp -R "$APP_DIR" "$TEMP_INSTALLED_APP_DIR"
+rm -rf "$INSTALLED_APP_DIR"
+mv "$TEMP_INSTALLED_APP_DIR" "$INSTALLED_APP_DIR"
+
+echo "Installed $INSTALLED_APP_DIR"
