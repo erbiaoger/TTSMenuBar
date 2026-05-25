@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupMenu() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = "TTS"
+        configureStatusButton(item.button)
 
         let menu = NSMenu()
         speakMenuItem.target = self
@@ -57,6 +57,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.menu = menu
         statusItem = item
         refreshMenuTitle()
+    }
+
+    private func configureStatusButton(_ button: NSStatusBarButton?) {
+        guard let button else { return }
+        if let image = NSImage(systemSymbolName: "speaker.wave.2.fill", accessibilityDescription: "TTSMenuBar") {
+            image.isTemplate = true
+            button.image = image
+            button.title = ""
+        } else {
+            button.title = "TTS"
+        }
+        button.toolTip = "TTSMenuBar"
     }
 
     private func setupHotKey() {
