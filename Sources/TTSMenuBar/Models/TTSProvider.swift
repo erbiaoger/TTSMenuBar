@@ -26,6 +26,8 @@ struct TTSRequest: Hashable {
     let speed: Double
     let format: String
     let styleInstruction: String
+    let volume: Int
+    let pitch: Double
 }
 
 protocol TTSProvider {
@@ -41,6 +43,7 @@ enum TTSProviderError: LocalizedError {
     case emptyAPIKey
     case unsupportedModel(String)
     case invalidServerURL
+    case invalidHTTPResponse
     case webSocketClosed
     case serverError(String)
     case invalidAudioPayload
@@ -53,6 +56,8 @@ enum TTSProviderError: LocalizedError {
             return "当前第一版尚未实现模型 \(model) 的合成路径。请先使用 Qwen3 realtime 模型。"
         case .invalidServerURL:
             return "DashScope WebSocket 地址无效。"
+        case .invalidHTTPResponse:
+            return "DashScope HTTP 响应无效。"
         case .webSocketClosed:
             return "DashScope WebSocket 连接已关闭。"
         case .serverError(let message):

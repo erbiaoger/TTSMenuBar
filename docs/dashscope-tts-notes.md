@@ -16,7 +16,9 @@ The first implementation prioritizes Qwen3-TTS realtime because it supports bidi
 
 CosyVoice non-realtime HTTP uses `POST https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer`. Streaming HTTP responses are enabled with `X-DashScope-SSE: enable`.
 
-The first runnable build keeps CosyVoice in the selectable model metadata, but synthesis is implemented through the Qwen3 realtime WebSocket path. CosyVoice HTTP streaming can be added behind the same `TTSProvider` interface without changing menu bar or playback code.
+`cosyvoice-v3-flash` and `cosyvoice-v3-plus` are implemented through the same `TTSProvider` interface. The app requests `format = pcm` and `sample_rate = 24000` so CosyVoice audio chunks can reuse the existing `AVAudioEngine` PCM playback path. SSE `data:` payloads are parsed as JSON and audio chunks are read from `output.audio.data`.
+
+CosyVoice V3 uses V3-specific voice IDs. The app lists `longanyang` and `longanhuan` for Plus, and adds common Flash voices such as `longhuhu_v3`, `longxiaochun_v3`, `longxiaoxia_v3`, `longshuo_v3`, `longshu_v3`, and `loongbella_v3`.
 
 ## References
 
@@ -24,3 +26,4 @@ The first runnable build keeps CosyVoice in the selectable model metadata, but s
 - Aliyun Qwen-TTS realtime client events: https://help.aliyun.com/zh/model-studio/qwen-tts-realtime-client-events
 - Aliyun Qwen-TTS realtime server events: https://help.aliyun.com/zh/model-studio/qwen-tts-realtime-server-events
 - Aliyun CosyVoice HTTP API reference: https://help.aliyun.com/zh/model-studio/non-realtime-cosyvoice-api/
+- Aliyun CosyVoice voice list: https://help.aliyun.com/zh/model-studio/cosyvoice-voice-list

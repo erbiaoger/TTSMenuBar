@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        sanitizeCurrentSettings()
         speechCoordinator = SpeechCoordinator(provider: provider, settings: settings)
         setupMenu()
         setupHotKey()
@@ -93,6 +94,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .dropFirst()
             .sink { [weak self] _ in self?.setupHotKey() }
             .store(in: &cancellables)
+    }
+
+    private func sanitizeCurrentSettings() {
+        let modelIDs = provider.listModels().map(\.id)
+        if !modelIDs.contains(settings.model) {
+            settings.model = "qwen3-tts-instruct-flash-realtime"
+        }
+
+        let voices = provider.listVoices(model: settings.model)
+        if !voices.contains(where: { $0.id == settings.voice }), let firstVoice = voices.first {
+            settings.voice = firstVoice.id
+        }
     }
 
     private func refreshMenuTitle() {

@@ -7,7 +7,7 @@ macOS menu bar TTS tool. Select text in any app, press the global shortcut, and 
 - Swift + SwiftUI + AppKit menu bar app.
 - Global shortcut, default `Option + Q`.
 - Selected-text reading through Accessibility API, with clipboard fallback that restores the previous clipboard.
-- DashScope provider for Aliyun Bailian Qwen3-TTS realtime WebSocket synthesis.
+- DashScope provider for Aliyun Bailian Qwen3-TTS realtime WebSocket synthesis and CosyVoice V3 HTTP synthesis.
 - PCM streaming playback through `AVAudioEngine`.
 - Settings window for API key, model, voice, speed, style instruction, output format, shortcut, and permission status.
 - Speed control supports `0.5-3.0`; provider speed is capped to its documented range and extra speed is applied in local playback.
@@ -49,3 +49,9 @@ The app needs Accessibility permission for best selected-text detection. The set
 Open Settings from the menu bar item and paste your DashScope API key. The key is saved to Keychain under service `TTSMenuBar` and account `DASHSCOPE_API_KEY`.
 
 Selected text is sent to the currently selected cloud provider for AI-generated speech.
+
+## Supported DashScope Audio Models
+
+- `qwen3-tts-*-realtime`: low-latency realtime WebSocket TTS.
+- `cosyvoice-v3-flash`: HTTP/SSE TTS, lower latency CosyVoice V3 path.
+- `cosyvoice-v3-plus`: HTTP/SSE TTS, quality-prioritized CosyVoice V3 path.

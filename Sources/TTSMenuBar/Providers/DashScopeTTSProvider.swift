@@ -4,6 +4,7 @@ final class DashScopeTTSProvider: TTSProvider {
     let displayName = "阿里云百炼 / DashScope"
 
     private let realtimeHost = "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"
+    private let cosyVoiceHTTPURL = URL(string: "https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer")!
 
     func synthesizeStream(_ request: TTSRequest, apiKey: String) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
@@ -44,26 +45,36 @@ final class DashScopeTTSProvider: TTSProvider {
                 name: "CosyVoice V3 Flash",
                 transport: .http,
                 supportsInstruction: true,
-                notes: "HTTP/部分 WebSocket 场景，中文音色和高级控制优先。第一版仅列出元数据。"
+                notes: "HTTP 流式语音合成，中文音色和高级控制优先。"
             ),
             TTSModel(
                 id: "cosyvoice-v3-plus",
                 name: "CosyVoice V3 Plus",
                 transport: .http,
                 supportsInstruction: true,
-                notes: "质量优先。第一版仅列出元数据。"
+                notes: "HTTP 流式语音合成，质量优先。"
             )
         ]
     }
 
     func listVoices(model: String) -> [TTSVoice] {
-        if model.hasPrefix("cosyvoice") {
+        if model == "cosyvoice-v3-plus" {
             return [
-                TTSVoice(id: "longxiaochun", name: "龙小淳", language: "中文"),
-                TTSVoice(id: "longxiaoxia", name: "龙小夏", language: "中文"),
-                TTSVoice(id: "longwan", name: "龙婉", language: "中文"),
-                TTSVoice(id: "longcheng", name: "龙橙", language: "中文"),
-                TTSVoice(id: "longanyang", name: "龙安扬", language: "中文")
+                TTSVoice(id: "longanyang", name: "龙安洋", language: "中文/英文"),
+                TTSVoice(id: "longanhuan", name: "龙安欢", language: "中文/英文")
+            ]
+        }
+
+        if model == "cosyvoice-v3-flash" {
+            return [
+                TTSVoice(id: "longanyang", name: "龙安洋", language: "中文/英文"),
+                TTSVoice(id: "longanhuan", name: "龙安欢", language: "中文/英文"),
+                TTSVoice(id: "longhuhu_v3", name: "龙呼呼", language: "中文/英文"),
+                TTSVoice(id: "longxiaochun_v3", name: "龙小淳", language: "中文/英文"),
+                TTSVoice(id: "longxiaoxia_v3", name: "龙小夏", language: "中文/英文"),
+                TTSVoice(id: "longshuo_v3", name: "龙硕", language: "中文/英文"),
+                TTSVoice(id: "longshu_v3", name: "龙书", language: "中文/英文"),
+                TTSVoice(id: "loongbella_v3", name: "Bella 3.0", language: "中文/英文")
             ]
         }
 
@@ -103,6 +114,11 @@ final class DashScopeTTSProvider: TTSProvider {
         guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw TTSProviderError.emptyAPIKey
         }
+        if request.model.hasPrefix("cosyvoice-") {
+            try await runCosyVoiceHTTPSynthesis(request: request, apiKey: apiKey, continuation: continuation)
+            return
+        }
+
         guard request.model.contains("-realtime") else {
             throw TTSProviderError.unsupportedModel(request.model)
         }
@@ -155,6 +171,98 @@ final class DashScopeTTSProvider: TTSProvider {
             "session": session
         ]
         try await send(payload, webSocket: webSocket)
+    }
+
+    private func runCosyVoiceHTTPSynthesis(
+        request: TTSRequest,
+        apiKey: String,
+        continuation: AsyncThrowingStream<Data, Error>.Continuation
+    ) async throws {
+        var urlRequest = URLRequest(url: cosyVoiceHTTPURL)
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        urlRequest.setValue("enable", forHTTPHeaderField: "X-DashScope-SSE")
+        urlRequest.setValue("TTSMenuBar/0.1", forHTTPHeaderField: "user-agent")
+        urlRequest.httpBody = try cosyVoiceRequestBody(for: request)
+
+        let (bytes, response) = try await URLSession.shared.bytes(for: urlRequest)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw TTSProviderError.invalidHTTPResponse
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            throw TTSProviderError.serverError("DashScope HTTP 请求失败：\(httpResponse.statusCode)。")
+        }
+
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.hasPrefix("data:") {
+                let value = String(trimmed.dropFirst("data:".count)).trimmingCharacters(in: .whitespaces)
+                try handleCosyVoiceSSEData(value, continuation: continuation)
+            }
+        }
+
+        continuation.finish()
+    }
+
+    private func cosyVoiceRequestBody(for request: TTSRequest) throws -> Data {
+        var parameters: [String: Any] = [
+            "voice": request.voice,
+            "format": "pcm",
+            "sample_rate": 24_000,
+            "rate": min(max(request.speed, 0.5), 2.0),
+            "volume": min(max(request.volume, 0), 100),
+            "pitch": min(max(request.pitch, 0.5), 2.0)
+        ]
+
+        if !request.styleInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            parameters["instruction"] = request.styleInstruction
+        }
+
+        let payload: [String: Any] = [
+            "model": request.model,
+            "input": [
+                "text": request.text
+            ],
+            "parameters": parameters
+        ]
+        return try JSONSerialization.data(withJSONObject: payload)
+    }
+
+    private func handleCosyVoiceSSEData(
+        _ text: String,
+        continuation: AsyncThrowingStream<Data, Error>.Continuation
+    ) throws {
+        guard !text.isEmpty, text != "[DONE]" else { return }
+        guard let data = text.data(using: .utf8),
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return
+        }
+
+        if let code = json["code"] as? String {
+            let message = json["message"] as? String ?? "CosyVoice HTTP 合成失败。"
+            throw TTSProviderError.serverError("\(code): \(message)")
+        }
+
+        if let audioBase64 = cosyVoiceAudioBase64(from: json),
+           let audio = Data(base64Encoded: audioBase64, options: .ignoreUnknownCharacters),
+           !audio.isEmpty {
+            continuation.yield(audio)
+        }
+    }
+
+    private func cosyVoiceAudioBase64(from json: [String: Any]) -> String? {
+        if let output = json["output"] as? [String: Any],
+           let audio = output["audio"] as? [String: Any],
+           let data = audio["data"] as? String {
+            return data
+        }
+        if let audio = json["audio"] as? [String: Any],
+           let data = audio["data"] as? String {
+            return data
+        }
+        return nil
     }
 
     private func sendText(_ text: String, webSocket: URLSessionWebSocketTask) async throws {
