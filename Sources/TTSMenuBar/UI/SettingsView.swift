@@ -66,7 +66,7 @@ struct SettingsView: View {
 
                 HStack {
                     Text("速度")
-                    Slider(value: $settings.speed, in: 0.5...2.0, step: 0.05)
+                    Slider(value: $settings.speed, in: 0.5...3.0, step: 0.05)
                     Text(settings.speed, format: .number.precision(.fractionLength(2)))
                         .frame(width: 48, alignment: .trailing)
                 }

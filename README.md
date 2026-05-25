@@ -10,6 +10,7 @@ macOS menu bar TTS tool. Select text in any app, press the global shortcut, and 
 - DashScope provider for Aliyun Bailian Qwen3-TTS realtime WebSocket synthesis.
 - PCM streaming playback through `AVAudioEngine`.
 - Settings window for API key, model, voice, speed, style instruction, output format, shortcut, and permission status.
+- Speed control supports `0.5-3.0`; provider speed is capped to its documented range and extra speed is applied in local playback.
 - API keys are stored in macOS Keychain, not plaintext files.
 
 ## Folders

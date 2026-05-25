@@ -10,6 +10,7 @@ The first implementation prioritizes Qwen3-TTS realtime because it supports bidi
 - Text is sent with `input_text_buffer.append`, then `input_text_buffer.commit`.
 - Audio chunks arrive as `response.audio.delta` events. The `delta` field is base64 encoded audio.
 - The app requests `response_format = pcm` and `sample_rate = 24000`, then feeds mono 16-bit PCM into `AVAudioEngine`.
+- The UI speed range is `0.5-3.0`. DashScope speech rate is capped to the provider documented range, then rates above that cap are completed with local `AVAudioUnitTimePitch` playback acceleration.
 
 ## CosyVoice HTTP
 

@@ -38,13 +38,17 @@ final class SpeechCoordinator {
                 let chunks = chunker.chunks(from: text)
                 guard !chunks.isEmpty else { throw TextSelectionError.emptySelection }
 
+                let requestedSpeed = min(max(settings.speed, 0.5), 3.0)
+                let providerSpeed = min(requestedSpeed, 2.0)
+                let localPlaybackRate = requestedSpeed / providerSpeed
+
                 for chunk in chunks {
                     try Task.checkCancellation()
                     let request = TTSRequest(
                         text: chunk,
                         model: settings.model,
                         voice: settings.voice,
-                        speed: settings.speed,
+                        speed: providerSpeed,
                         format: settings.outputFormat,
                         styleInstruction: settings.styleInstruction
                     )
@@ -52,7 +56,7 @@ final class SpeechCoordinator {
                     let stream = provider.synthesizeStream(request, apiKey: apiKey)
                     for try await audio in stream {
                         try Task.checkCancellation()
-                        try player.playPCM(audio)
+                        try player.playPCM(audio, playbackRate: localPlaybackRate)
                     }
                 }
 
