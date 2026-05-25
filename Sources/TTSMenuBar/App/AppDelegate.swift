@@ -61,13 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func configureStatusButton(_ button: NSStatusBarButton?) {
         guard let button else { return }
-        if let image = NSImage(systemSymbolName: "speaker.wave.2.fill", accessibilityDescription: "TTSMenuBar") {
-            image.isTemplate = true
-            button.image = image
-            button.title = ""
-        } else {
-            button.title = "TTS"
-        }
+        button.image = nil
+        button.title = "TTS"
         button.toolTip = "TTSMenuBar"
     }
 
