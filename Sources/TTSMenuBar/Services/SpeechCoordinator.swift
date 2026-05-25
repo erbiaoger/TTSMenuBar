@@ -50,7 +50,9 @@ final class SpeechCoordinator {
                         voice: settings.voice,
                         speed: providerSpeed,
                         format: settings.outputFormat,
-                        styleInstruction: settings.styleInstruction
+                        styleInstruction: settings.styleInstruction,
+                        volume: settings.volume,
+                        pitch: settings.pitch
                     )
 
                     let stream = provider.synthesizeStream(request, apiKey: apiKey)

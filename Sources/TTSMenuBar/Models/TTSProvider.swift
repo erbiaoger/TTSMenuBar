@@ -26,6 +26,8 @@ struct TTSRequest: Hashable {
     let speed: Double
     let format: String
     let styleInstruction: String
+    let volume: Int
+    let pitch: Double
 }
 
 protocol TTSProvider {
