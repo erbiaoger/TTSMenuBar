@@ -35,6 +35,7 @@ sips -z 512 512 "$ICON_SOURCE_PNG" --out "$ICONSET_DIR/icon_256x256@2x.png" >/de
 sips -z 512 512 "$ICON_SOURCE_PNG" --out "$ICONSET_DIR/icon_512x512.png" >/dev/null
 cp "$ICON_SOURCE_PNG" "$ICONSET_DIR/icon_512x512@2x.png"
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/$ICON_FILE_NAME"
+./scripts/set_app_file_icon.swift --image "$ICON_SOURCE_PNG" --target "$APP_DIR"
 
 cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -80,5 +81,6 @@ rm -rf "$TEMP_INSTALLED_APP_DIR"
 cp -R "$APP_DIR" "$TEMP_INSTALLED_APP_DIR"
 rm -rf "$INSTALLED_APP_DIR"
 mv "$TEMP_INSTALLED_APP_DIR" "$INSTALLED_APP_DIR"
+./scripts/set_app_file_icon.swift --image "$ICON_SOURCE_PNG" --target "$INSTALLED_APP_DIR"
 
 echo "Installed $INSTALLED_APP_DIR"
