@@ -19,7 +19,7 @@
 # Examples:
 #   ./scripts/reset_menu_bar_env.sh
 #     Reset the current user's menu bar environment and relaunch the default
-#     TTSMenuBar app at /Users/zhangzhiyu/Applications/TTSMenuBar.app.
+#     TTSMenuBar app at /Applications/TTSMenuBar.app.
 #
 #   ./scripts/reset_menu_bar_env.sh --no-relaunch-app
 #     Reset the environment but do not reopen TTSMenuBar afterward.
@@ -31,7 +31,7 @@
 
 set -euo pipefail
 
-DEFAULT_APP="/Users/zhangzhiyu/Applications/TTSMenuBar.app"
+DEFAULT_APP="/Applications/TTSMenuBar.app"
 RELAUNCH_APP=1
 APP_PATH="$DEFAULT_APP"
 

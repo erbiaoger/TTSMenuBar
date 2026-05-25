@@ -37,10 +37,10 @@ Create a local `.app` bundle:
 
 ```bash
 ./scripts/package_app.sh
-open /Users/zhangzhiyu/Applications/TTSMenuBar.app
+open /Applications/TTSMenuBar.app
 ```
 
-The packaging script always creates `.build/app/TTSMenuBar.app` first, then copies it to `/Users/zhangzhiyu/Applications/TTSMenuBar.app`.
+The packaging script always creates `.build/app/TTSMenuBar.app` first, then copies it to `/Applications/TTSMenuBar.app`.
 
 The app needs Accessibility permission for best selected-text detection. The settings window includes a permission prompt button.
 
