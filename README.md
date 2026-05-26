@@ -58,6 +58,7 @@ Selected text is sent to the currently selected cloud provider for AI-generated 
 - `cosyvoice-v3-flash`: HTTP/SSE TTS, lower latency CosyVoice V3 path.
 - `cosyvoice-v3-plus`: HTTP/SSE TTS, quality-prioritized CosyVoice V3 path.
 - `tencent-realtime-16k`: Tencent Cloud realtime WebSocket TTS with PCM 16 kHz playback.
+- `tencent-streaming-text-16k`: Tencent Cloud streaming-text WebSocket TTS for incremental text input style playback.
 - `xunfei-online-tts-16k`: iFlytek online WebSocket TTS with PCM 16 kHz playback.
 
 Credential fields:
@@ -65,3 +66,5 @@ Credential fields:
 - DashScope: `DashScope API Key`.
 - Tencent Cloud: `AppID`, `SecretID`, `SecretKey`.
 - iFlytek: `AppID`, `APIKey`, `APISecret`.
+
+Tencent Cloud currently exposes a larger built-in voice catalog in the app, including common realtime voices such as `智小柔`, `智小敏`, `智小悟`, `智小虎`, `暖心阿灿`, `专业梓欣`, `智斌`, `月华`, `飞镜`, `千嶂`, `爱小豪`, and `WeJames`.
