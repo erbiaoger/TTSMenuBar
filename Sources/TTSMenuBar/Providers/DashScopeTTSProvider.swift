@@ -5,6 +5,10 @@ final class DashScopeTTSProvider: TTSProvider {
 
     private let realtimeHost = "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"
     private let cosyVoiceHTTPURL = URL(string: "https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer")!
+    private enum RealtimeMessageStatus {
+        case keepReceiving
+        case finished
+    }
 
     func synthesizeStream(_ request: TTSRequest, apiKey: String) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
@@ -143,11 +147,18 @@ final class DashScopeTTSProvider: TTSProvider {
         do {
             while !Task.isCancelled {
                 let message = try await webSocket.receive()
-                try handle(message: message, continuation: continuation)
+                let status = try handle(message: message, continuation: continuation)
+                if status == .finished {
+                    webSocket.cancel(with: .normalClosure, reason: nil)
+                    return
+                }
             }
+        } catch is CancellationError {
+            webSocket.cancel(with: .goingAway, reason: nil)
+            throw CancellationError()
         } catch {
             webSocket.cancel(with: .normalClosure, reason: nil)
-            throw error
+            throw mapWebSocketError(error)
         }
     }
 
@@ -291,7 +302,10 @@ final class DashScopeTTSProvider: TTSProvider {
         try await webSocket.send(.string(text))
     }
 
-    private func handle(message: URLSessionWebSocketTask.Message, continuation: AsyncThrowingStream<Data, Error>.Continuation) throws {
+    private func handle(
+        message: URLSessionWebSocketTask.Message,
+        continuation: AsyncThrowingStream<Data, Error>.Continuation
+    ) throws -> RealtimeMessageStatus {
         let data: Data
         switch message {
         case .data(let payload):
@@ -299,12 +313,12 @@ final class DashScopeTTSProvider: TTSProvider {
         case .string(let text):
             data = Data(text.utf8)
         @unknown default:
-            return
+            return .keepReceiving
         }
 
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = json["type"] as? String else {
-            return
+            return .keepReceiving
         }
 
         switch type {
@@ -316,6 +330,7 @@ final class DashScopeTTSProvider: TTSProvider {
             continuation.yield(audio)
         case "response.done", "session.finished":
             continuation.finish()
+            return .finished
         case "error":
             let message = ((json["error"] as? [String: Any])?["message"] as? String)
                 ?? (json["message"] as? String)
@@ -324,5 +339,23 @@ final class DashScopeTTSProvider: TTSProvider {
         default:
             break
         }
+
+        return .keepReceiving
+    }
+
+    private func mapWebSocketError(_ error: Error) -> Error {
+        let nsError = error as NSError
+        if nsError.domain == NSPOSIXErrorDomain {
+            switch nsError.code {
+            case Int(ENOTCONN), Int(ECONNRESET), Int(EPIPE):
+                return TTSProviderError.webSocketClosed
+            default:
+                break
+            }
+        }
+        if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorNetworkConnectionLost {
+            return TTSProviderError.webSocketClosed
+        }
+        return error
     }
 }
