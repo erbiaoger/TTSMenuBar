@@ -54,8 +54,11 @@ final class XunfeiTTSProvider: TTSProvider {
     }
 
     func validateCredential(_ credentials: TTSCredentials) async throws {
-        _ = try signedURL(credentials: credentials)
         _ = try credentials.requiredValue(for: "appID", named: "讯飞 AppID")
+        let url = try signedURL(credentials: credentials)
+        if let error = try await probeValidationFailureIfNeeded(credentials: credentials, signedURL: url) {
+            throw error
+        }
     }
 
     private func runSynthesis(
@@ -82,6 +85,9 @@ final class XunfeiTTSProvider: TTSProvider {
             throw CancellationError()
         } catch {
             webSocket.cancel(with: .normalClosure, reason: nil)
+            if let handshakeError = try await probeHandshakeFailureIfNeeded(error, signedURL: url) {
+                throw handshakeError
+            }
             throw mapWebSocketError(error)
         }
     }
@@ -197,6 +203,70 @@ final class XunfeiTTSProvider: TTSProvider {
             return TTSProviderError.webSocketClosed
         }
         return error
+    }
+
+    private func probeHandshakeFailureIfNeeded(_ error: Error, signedURL: URL) async throws -> Error? {
+        let nsError = error as NSError
+        guard nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorBadServerResponse else {
+            return nil
+        }
+
+        var components = URLComponents(url: signedURL, resolvingAgainstBaseURL: false)
+        components?.scheme = "https"
+        guard let probeURL = components?.url else {
+            return nil
+        }
+
+        do {
+            let (data, response) = try await URLSession.shared.data(from: probeURL)
+            let body = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if let http = response as? HTTPURLResponse {
+                let detail = body.isEmpty ? "HTTP \(http.statusCode)" : "HTTP \(http.statusCode): \(body)"
+                return TTSProviderError.serverError("讯飞握手失败。\(detail)")
+            }
+            if !body.isEmpty {
+                return TTSProviderError.serverError("讯飞握手失败。\(body)")
+            }
+        } catch {
+            return mapWebSocketError(error)
+        }
+        return nil
+    }
+
+    private func probeValidationFailureIfNeeded(
+        credentials: TTSCredentials,
+        signedURL: URL
+    ) async throws -> Error? {
+        var components = URLComponents(url: signedURL, resolvingAgainstBaseURL: false)
+        components?.scheme = "https"
+        guard let probeURL = components?.url else {
+            return nil
+        }
+
+        let (data, response) = try await URLSession.shared.data(from: probeURL)
+        guard let http = response as? HTTPURLResponse else {
+            throw TTSProviderError.invalidHTTPResponse
+        }
+        guard !(400..<600).contains(http.statusCode) else {
+            let body = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            var message = body.isEmpty ? "讯飞握手失败。HTTP \(http.statusCode)" : "讯飞握手失败。HTTP \(http.statusCode): \(body)"
+            if body.localizedCaseInsensitiveContains("apikey not found"),
+               let hint = decodedAPIKeyHint(for: credentials.value(for: "apiKey")) {
+                message += " \(hint)"
+            }
+            return TTSProviderError.serverError(message)
+        }
+        return nil
+    }
+
+    private func decodedAPIKeyHint(for apiKey: String) -> String? {
+        guard let data = Data(base64Encoded: apiKey),
+              let decoded = String(data: data, encoding: .utf8),
+              !decoded.isEmpty,
+              decoded.allSatisfy({ $0.isASCII && !$0.isNewline }) else {
+            return nil
+        }
+        return "当前填写的 APIKey 看起来像 Base64 编码后的字符串，解码后是 `\(decoded)`。请确认你填的是讯飞控制台显示的原始 APIKey，而不是被编码后的值。"
     }
 
     private static let rfc1123DateFormatter: DateFormatter = {
