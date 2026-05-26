@@ -5,7 +5,7 @@ final class PCMStreamPlayer {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private let timePitch = AVAudioUnitTimePitch()
-    private let sampleRate: Double
+    private var sampleRate: Double
     private let channels: AVAudioChannelCount
     private let queue = DispatchQueue(label: "TTSMenuBar.PCMStreamPlayer")
     private var isPrepared = false
@@ -15,8 +15,12 @@ final class PCMStreamPlayer {
         self.channels = channels
     }
 
-    func playPCM(_ data: Data, playbackRate: Double = 1.0) throws {
+    func playPCM(_ data: Data, sampleRate: Double? = nil, playbackRate: Double = 1.0) throws {
         guard !data.isEmpty else { return }
+        if let sampleRate, abs(sampleRate - self.sampleRate) > 0.001 {
+            stop()
+            self.sampleRate = sampleRate
+        }
         let buffer = try makeFloatBuffer(fromPCM16LE: data)
 
         try queue.sync {

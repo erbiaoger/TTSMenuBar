@@ -30,17 +30,59 @@ struct TTSRequest: Hashable {
     let pitch: Double
 }
 
-protocol TTSProvider {
-    var displayName: String { get }
+struct TTSCredentialField: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let placeholder: String
+    let isSecret: Bool
+}
 
-    func synthesizeStream(_ request: TTSRequest, apiKey: String) -> AsyncThrowingStream<Data, Error>
+struct TTSCredentials: Codable, Hashable {
+    var values: [String: String]
+
+    func value(for fieldID: String) -> String {
+        values[fieldID]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    func requiredValue(for fieldID: String, named name: String) throws -> String {
+        let value = value(for: fieldID)
+        guard !value.isEmpty else {
+            throw TTSProviderError.missingCredential(name)
+        }
+        return value
+    }
+}
+
+protocol TTSProvider {
+    var id: String { get }
+    var displayName: String { get }
+    var defaultModel: String { get }
+    var credentialFields: [TTSCredentialField] { get }
+    var pcmSampleRate: Double { get }
+    var maximumProviderSpeed: Double { get }
+
+    func synthesizeStream(_ request: TTSRequest, credentials: TTSCredentials) -> AsyncThrowingStream<Data, Error>
     func listModels() -> [TTSModel]
     func listVoices(model: String) -> [TTSVoice]
-    func validateCredential(_ apiKey: String) async throws
+    func validateCredential(_ credentials: TTSCredentials) async throws
+}
+
+enum TTSProviderRegistry {
+    static let all: [TTSProvider] = [
+        DashScopeTTSProvider(),
+        TencentCloudTTSProvider(),
+        XunfeiTTSProvider()
+    ]
+
+    static func provider(id: String) -> TTSProvider {
+        all.first { $0.id == id } ?? all[0]
+    }
 }
 
 enum TTSProviderError: LocalizedError {
     case emptyAPIKey
+    case missingCredential(String)
+    case invalidCredentialStore
     case unsupportedModel(String)
     case invalidServerURL
     case invalidHTTPResponse
@@ -52,6 +94,10 @@ enum TTSProviderError: LocalizedError {
         switch self {
         case .emptyAPIKey:
             return "请先在设置中填写 DashScope API Key。"
+        case .missingCredential(let name):
+            return "请先在设置中填写 \(name)。"
+        case .invalidCredentialStore:
+            return "服务商凭据保存格式无效，请清除后重新填写。"
         case .unsupportedModel(let model):
             return "当前第一版尚未实现模型 \(model) 的合成路径。请先使用 Qwen3 realtime 模型。"
         case .invalidServerURL:

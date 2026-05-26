@@ -1,7 +1,14 @@
 import Foundation
 
 final class DashScopeTTSProvider: TTSProvider {
+    let id = "dashscope"
     let displayName = "阿里云百炼 / DashScope"
+    let defaultModel = "qwen3-tts-instruct-flash-realtime"
+    let credentialFields = [
+        TTSCredentialField(id: "apiKey", name: "DashScope API Key", placeholder: "sk-...", isSecret: true)
+    ]
+    let pcmSampleRate = 24_000.0
+    let maximumProviderSpeed = 2.0
 
     private let realtimeHost = "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"
     private let cosyVoiceHTTPURL = URL(string: "https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer")!
@@ -10,10 +17,11 @@ final class DashScopeTTSProvider: TTSProvider {
         case finished
     }
 
-    func synthesizeStream(_ request: TTSRequest, apiKey: String) -> AsyncThrowingStream<Data, Error> {
+    func synthesizeStream(_ request: TTSRequest, credentials: TTSCredentials) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
+                    let apiKey = try credentials.requiredValue(for: "apiKey", named: "DashScope API Key")
                     try await runRealtimeSynthesis(request: request, apiKey: apiKey, continuation: continuation)
                 } catch is CancellationError {
                     continuation.finish()
@@ -90,7 +98,8 @@ final class DashScopeTTSProvider: TTSProvider {
         ]
     }
 
-    func validateCredential(_ apiKey: String) async throws {
+    func validateCredential(_ credentials: TTSCredentials) async throws {
+        let apiKey = try credentials.requiredValue(for: "apiKey", named: "DashScope API Key")
         guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw TTSProviderError.emptyAPIKey
         }

@@ -1,9 +1,8 @@
 import Foundation
 
 final class SpeechCoordinator {
-    private let provider: TTSProvider
     private let settings: AppSettings
-    private let keychain: KeychainStore
+    private let credentialStore: TTSCredentialStore
     private let player: PCMStreamPlayer
     private let chunker: TextChunker
     private var task: Task<Void, Never>?
@@ -13,15 +12,13 @@ final class SpeechCoordinator {
     }
 
     init(
-        provider: TTSProvider,
         settings: AppSettings,
-        keychain: KeychainStore = .shared,
+        credentialStore: TTSCredentialStore = TTSCredentialStore(),
         player: PCMStreamPlayer = PCMStreamPlayer(),
         chunker: TextChunker = TextChunker()
     ) {
-        self.provider = provider
         self.settings = settings
-        self.keychain = keychain
+        self.credentialStore = credentialStore
         self.player = player
         self.chunker = chunker
     }
@@ -32,14 +29,14 @@ final class SpeechCoordinator {
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                let apiKey = try keychain.read(account: "DASHSCOPE_API_KEY") ?? ""
-                guard !apiKey.isEmpty else { throw TTSProviderError.emptyAPIKey }
+                let provider = TTSProviderRegistry.provider(id: settings.providerID)
+                let credentials = try credentialStore.read(provider: provider)
 
                 let chunks = chunker.chunks(from: text)
                 guard !chunks.isEmpty else { throw TextSelectionError.emptySelection }
 
                 let requestedSpeed = min(max(settings.speed, 0.5), 3.0)
-                let providerSpeed = min(requestedSpeed, 2.0)
+                let providerSpeed = min(requestedSpeed, provider.maximumProviderSpeed)
                 let localPlaybackRate = requestedSpeed / providerSpeed
 
                 for chunk in chunks {
@@ -55,10 +52,10 @@ final class SpeechCoordinator {
                         pitch: settings.pitch
                     )
 
-                    let stream = provider.synthesizeStream(request, apiKey: apiKey)
+                    let stream = provider.synthesizeStream(request, credentials: credentials)
                     for try await audio in stream {
                         try Task.checkCancellation()
-                        try player.playPCM(audio, playbackRate: localPlaybackRate)
+                        try player.playPCM(audio, sampleRate: provider.pcmSampleRate, playbackRate: localPlaybackRate)
                     }
                 }
 

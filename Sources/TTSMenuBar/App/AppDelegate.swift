@@ -4,9 +4,8 @@ import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let settings = AppSettings.shared
-    private let keychain = KeychainStore.shared
+    private let credentialStore = TTSCredentialStore()
     private let selectionService = TextSelectionService()
-    private let provider = DashScopeTTSProvider()
     private let speedOptions: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0]
 
     private var statusItem: NSStatusItem?
@@ -15,6 +14,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var speechCoordinator: SpeechCoordinator?
     private var hotKey: GlobalHotKey?
     private var cancellables = Set<AnyCancellable>()
+    private var currentProvider: TTSProvider {
+        TTSProviderRegistry.provider(id: settings.providerID)
+    }
 
     private lazy var speakMenuItem = NSMenuItem(
         title: "朗读选中文本",
@@ -24,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         sanitizeCurrentSettings()
-        speechCoordinator = SpeechCoordinator(provider: provider, settings: settings)
+        speechCoordinator = SpeechCoordinator(settings: settings, credentialStore: credentialStore)
         setupMenu()
         setupHotKey()
         observeShortcutChanges()
@@ -94,6 +96,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] _ in self?.rebuildMenu() }
             .store(in: &cancellables)
 
+        settings.$providerID
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.sanitizeCurrentSettings()
+                self?.rebuildMenu()
+            }
+            .store(in: &cancellables)
+
         settings.$speed
             .dropFirst()
             .sink { [weak self] _ in self?.rebuildMenu() }
@@ -101,9 +111,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func sanitizeCurrentSettings() {
+        let provider = currentProvider
         let modelIDs = provider.listModels().map(\.id)
         if !modelIDs.contains(settings.model) {
-            settings.model = "qwen3-tts-instruct-flash-realtime"
+            settings.model = provider.defaultModel
         }
 
         let voices = provider.listVoices(model: settings.model)
@@ -127,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(speakMenuItem)
         menu.addItem(NSMenuItem.separator())
 
+        menu.addItem(makeProviderMenuItem())
         menu.addItem(makeModelMenuItem())
         menu.addItem(makeSpeedMenuItem())
 
@@ -144,7 +156,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quitItem)
     }
 
+    private func makeProviderMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "服务商: \(currentProvider.displayName)", action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: "服务商")
+
+        for provider in TTSProviderRegistry.all {
+            let providerItem = NSMenuItem(
+                title: provider.displayName,
+                action: #selector(selectProvider(_:)),
+                keyEquivalent: ""
+            )
+            providerItem.target = self
+            providerItem.representedObject = provider.id
+            providerItem.state = provider.id == settings.providerID ? .on : .off
+            submenu.addItem(providerItem)
+        }
+
+        item.submenu = submenu
+        return item
+    }
+
     private func makeModelMenuItem() -> NSMenuItem {
+        let provider = currentProvider
         let currentModel = provider.listModels().first(where: { $0.id == settings.model })
         let item = NSMenuItem(title: "模型", action: nil, keyEquivalent: "")
         let submenu = NSMenu(title: "模型")
@@ -236,8 +269,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let view = SettingsView(
             settings: settings,
-            provider: provider,
-            keychain: keychain,
+            providers: TTSProviderRegistry.all,
+            credentialStore: credentialStore,
             selectionService: selectionService,
             onShortcutChanged: { [weak self] in
                 self?.setupHotKey()
@@ -259,6 +292,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow = window
     }
 
+    @objc private func selectProvider(_ sender: NSMenuItem) {
+        guard let providerID = sender.representedObject as? String else { return }
+        settings.providerID = providerID
+        sanitizeCurrentSettings()
+        rebuildMenu()
+    }
+
     @objc private func requestAccessibilityPermission() {
         selectionService.promptForAccessibilityPermission()
     }
@@ -267,7 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let modelID = sender.representedObject as? String else { return }
         settings.model = modelID
 
-        let voices = provider.listVoices(model: modelID)
+        let voices = currentProvider.listVoices(model: modelID)
         if !voices.contains(where: { $0.id == settings.voice }), let firstVoice = voices.first {
             settings.voice = firstVoice.id
         }

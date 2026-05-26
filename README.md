@@ -7,11 +7,13 @@ macOS menu bar TTS tool. Select text in any app, press the global shortcut, and 
 - Swift + SwiftUI + AppKit menu bar app.
 - Global shortcut, default `Option + Q`.
 - Selected-text reading through Accessibility API, with clipboard fallback that restores the previous clipboard.
+- Multi-provider TTS support: DashScope, Tencent Cloud TTS, and iFlytek TTS.
 - DashScope provider for Aliyun Bailian Qwen3-TTS realtime WebSocket synthesis and CosyVoice V3 HTTP synthesis.
+- Tencent Cloud realtime WebSocket TTS and iFlytek WebSocket online TTS providers.
 - PCM streaming playback through `AVAudioEngine`.
-- Settings window for API key, model, voice, speed, style instruction, output format, shortcut, and permission status.
+- Settings window for provider credentials, model, voice, speed, style instruction, output format, shortcut, and permission status.
 - Speed control supports `0.5-3.0`; provider speed is capped to its documented range and extra speed is applied in local playback.
-- API keys are stored in macOS Keychain, not plaintext files.
+- Provider credentials are stored in macOS Keychain, not plaintext files.
 
 ## Folders
 
@@ -44,14 +46,22 @@ The packaging script always creates `.build/app/TTSMenuBar.app` first, then copi
 
 The app needs Accessibility permission for best selected-text detection. The settings window includes a permission prompt button.
 
-## DashScope Setup
+## Provider Setup
 
-Open Settings from the menu bar item and paste your DashScope API key. The key is saved to Keychain under service `TTSMenuBar` and account `DASHSCOPE_API_KEY`.
+Open Settings from the menu bar item, choose a provider, and fill in that provider's credential fields. Credentials are saved to Keychain under service `TTSMenuBar`.
 
 Selected text is sent to the currently selected cloud provider for AI-generated speech.
 
-## Supported DashScope Audio Models
+## Supported Providers
 
 - `qwen3-tts-*-realtime`: low-latency realtime WebSocket TTS.
 - `cosyvoice-v3-flash`: HTTP/SSE TTS, lower latency CosyVoice V3 path.
 - `cosyvoice-v3-plus`: HTTP/SSE TTS, quality-prioritized CosyVoice V3 path.
+- `tencent-realtime-16k`: Tencent Cloud realtime WebSocket TTS with PCM 16 kHz playback.
+- `xunfei-online-tts-16k`: iFlytek online WebSocket TTS with PCM 16 kHz playback.
+
+Credential fields:
+
+- DashScope: `DashScope API Key`.
+- Tencent Cloud: `AppID`, `SecretID`, `SecretKey`.
+- iFlytek: `AppID`, `APIKey`, `APISecret`.

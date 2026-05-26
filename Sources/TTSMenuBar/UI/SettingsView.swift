@@ -3,15 +3,19 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
-    let provider: TTSProvider
-    let keychain: KeychainStore
+    let providers: [TTSProvider]
+    let credentialStore: TTSCredentialStore
     let selectionService: TextSelectionService
     let onShortcutChanged: () -> Void
 
     @StateObject private var shortcutRecorder = ShortcutRecorder()
-    @State private var apiKey = ""
+    @State private var credentialValues: [String: String] = [:]
     @State private var statusMessage = ""
     @State private var isValidating = false
+
+    private var provider: TTSProvider {
+        providers.first { $0.id == settings.providerID } ?? providers[0]
+    }
 
     private var models: [TTSModel] {
         provider.listModels()
@@ -24,25 +28,36 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("服务商") {
-                HStack {
-                    Text("当前服务商")
-                    Spacer()
-                    Text(provider.displayName)
-                        .foregroundStyle(.secondary)
+                Picker("当前服务商", selection: $settings.providerID) {
+                    ForEach(providers, id: \.id) { provider in
+                        Text(provider.displayName).tag(provider.id)
+                    }
+                }
+                .onChange(of: settings.providerID) { _ in
+                    ensureValidModel()
+                    ensureValidVoice()
+                    loadCredentials()
                 }
 
-                SecureField("DashScope API Key", text: $apiKey)
-                    .textFieldStyle(.roundedBorder)
+                ForEach(provider.credentialFields) { field in
+                    if field.isSecret {
+                        SecureField(field.placeholder, text: credentialBinding(for: field.id))
+                            .textFieldStyle(.roundedBorder)
+                    } else {
+                        TextField(field.placeholder, text: credentialBinding(for: field.id))
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
 
                 HStack {
-                    Button("保存 API Key") {
-                        saveAPIKey()
+                    Button("保存凭据") {
+                        saveCredentials()
                     }
                     Button("清除") {
-                        clearAPIKey()
+                        clearCredentials()
                     }
                     Button(isValidating ? "验证中..." : "验证") {
-                        validateAPIKey()
+                        validateCredentials()
                     }
                     .disabled(isValidating)
                 }
@@ -80,7 +95,7 @@ struct SettingsView: View {
                     .lineLimit(2...4)
             }
 
-            Section("阿里百炼高级设置") {
+            Section("高级设置") {
                 Stepper("音量：\(settings.volume)", value: $settings.volume, in: 0...100)
                 HStack {
                     Text("音高")
@@ -129,39 +144,61 @@ struct SettingsView: View {
         .padding(20)
         .frame(width: 560)
         .onAppear {
-            apiKey = (try? keychain.read(account: "DASHSCOPE_API_KEY")) ?? ""
+            ensureValidModel()
             ensureValidVoice()
+            loadCredentials()
         }
     }
 
-    private func saveAPIKey() {
+    private func credentialBinding(for fieldID: String) -> Binding<String> {
+        Binding(
+            get: { credentialValues[fieldID] ?? "" },
+            set: { credentialValues[fieldID] = $0 }
+        )
+    }
+
+    private func loadCredentials() {
         do {
-            try keychain.write(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), account: "DASHSCOPE_API_KEY")
-            statusMessage = "API Key 已保存到 Keychain。"
+            credentialValues = try credentialStore.read(provider: provider).values
+            statusMessage = ""
+        } catch {
+            credentialValues = [:]
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    private func saveCredentials() {
+        do {
+            let values = provider.credentialFields.reduce(into: [String: String]()) { result, field in
+                result[field.id] = credentialValues[field.id]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            }
+            try credentialStore.write(TTSCredentials(values: values), provider: provider)
+            statusMessage = "\(provider.displayName) 凭据已保存到 Keychain。"
         } catch {
             statusMessage = error.localizedDescription
         }
     }
 
-    private func clearAPIKey() {
+    private func clearCredentials() {
         do {
-            try keychain.delete(account: "DASHSCOPE_API_KEY")
-            apiKey = ""
-            statusMessage = "API Key 已清除。"
+            try credentialStore.delete(provider: provider)
+            credentialValues = [:]
+            statusMessage = "\(provider.displayName) 凭据已清除。"
         } catch {
             statusMessage = error.localizedDescription
         }
     }
 
-    private func validateAPIKey() {
+    private func validateCredentials() {
         isValidating = true
         statusMessage = ""
         Task {
             do {
-                try await provider.validateCredential(apiKey.trimmingCharacters(in: .whitespacesAndNewlines))
+                let values = await MainActor.run { credentialValues }
+                try await provider.validateCredential(TTSCredentials(values: values))
                 await MainActor.run {
                     isValidating = false
-                    statusMessage = "API Key 格式已提交验证；若服务端拒绝，合成时会返回具体错误。"
+                    statusMessage = "\(provider.displayName) 凭据格式已验证；若服务端拒绝，合成时会返回具体错误。"
                 }
             } catch {
                 await MainActor.run {
@@ -169,6 +206,12 @@ struct SettingsView: View {
                     statusMessage = error.localizedDescription
                 }
             }
+        }
+    }
+
+    private func ensureValidModel() {
+        if !models.contains(where: { $0.id == settings.model }) {
+            settings.model = provider.defaultModel
         }
     }
 
