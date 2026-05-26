@@ -94,9 +94,7 @@ final class XunfeiTTSProvider: TTSProvider {
         let key = SymmetricKey(data: Data(apiSecret.utf8))
         let signature = HMAC<SHA256>.authenticationCode(for: Data(signatureOrigin.utf8), using: key)
         let signatureText = Data(signature).base64EncodedString()
-        let authorizationOrigin = """
-        api_key="\(apiKey)", algorithm="hmac-sha256", headers="host date request-line", signature="\(signatureText)"
-        """
+        let authorizationOrigin = "api_key=\"\(apiKey)\", algorithm=\"hmac-sha256\", headers=\"host date request-line\", signature=\"\(signatureText)\""
         let authorization = Data(authorizationOrigin.utf8).base64EncodedString()
 
         var components = URLComponents()
@@ -184,6 +182,9 @@ final class XunfeiTTSProvider: TTSProvider {
 
     private func mapWebSocketError(_ error: Error) -> Error {
         let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorBadServerResponse {
+            return TTSProviderError.serverError("讯飞服务端返回了无效响应。请检查 AppID、APIKey、APISecret 是否来自同一个应用，并确认已开通在线语音合成服务。")
+        }
         if nsError.domain == NSPOSIXErrorDomain {
             switch nsError.code {
             case Int(ENOTCONN), Int(ECONNRESET), Int(EPIPE):
