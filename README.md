@@ -7,9 +7,9 @@ macOS menu bar TTS tool. Select text in any app, press the global shortcut, and 
 - Swift + SwiftUI + AppKit menu bar app.
 - Global shortcut, default `Option + Q`.
 - Selected-text reading through Accessibility API, with clipboard fallback that restores the previous clipboard.
-- Multi-provider TTS support: DashScope, Tencent Cloud TTS, and iFlytek TTS.
+- Multi-provider TTS support: DashScope, Tencent Cloud TTS, iFlytek TTS, and ElevenLabs.
 - DashScope provider for Aliyun Bailian Qwen3-TTS realtime WebSocket synthesis and CosyVoice V3 HTTP synthesis.
-- Tencent Cloud realtime WebSocket TTS and iFlytek WebSocket online TTS providers.
+- Tencent Cloud realtime WebSocket TTS, iFlytek WebSocket online TTS, and ElevenLabs HTTP streaming TTS providers.
 - PCM streaming playback through `AVAudioEngine`.
 - Settings window for provider credentials, model, voice, speed, style instruction, output format, shortcut, and permission status.
 - Speed control supports `0.5-3.0`; provider speed is capped to its documented range and extra speed is applied in local playback.
@@ -60,11 +60,16 @@ Selected text is sent to the currently selected cloud provider for AI-generated 
 - `tencent-realtime-16k`: Tencent Cloud realtime WebSocket TTS with PCM 16 kHz playback.
 - `tencent-streaming-text-16k`: Tencent Cloud streaming-text WebSocket TTS for incremental text input style playback.
 - `xunfei-online-tts-16k`: iFlytek online WebSocket TTS with PCM 16 kHz playback.
+- `eleven_flash_v2_5`: ElevenLabs low-latency HTTP streaming TTS with PCM 24 kHz playback.
+- `eleven_turbo_v2_5`: ElevenLabs low-latency quality-balanced HTTP streaming TTS with PCM 24 kHz playback.
+- `eleven_multilingual_v2`: ElevenLabs stable multilingual HTTP streaming TTS with PCM 24 kHz playback.
+- `eleven_v3`: ElevenLabs expressive HTTP streaming TTS with PCM 24 kHz playback.
 
 Credential fields:
 
 - DashScope: `DashScope API Key`.
 - Tencent Cloud: `AppID`, `SecretID`, `SecretKey`.
 - iFlytek: `AppID`, `APIKey`, `APISecret`.
+- ElevenLabs: `ElevenLabs API Key`; optional `自定义 Voice ID` is used when the `自定义 Voice ID` voice is selected.
 
 Tencent Cloud currently exposes a larger built-in voice catalog in the app, including common realtime voices such as `智小柔`, `智小敏`, `智小悟`, `智小虎`, `暖心阿灿`, `专业梓欣`, `智斌`, `月华`, `飞镜`, `千嶂`, `爱小豪`, and `WeJames`.

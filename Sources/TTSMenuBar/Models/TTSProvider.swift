@@ -71,7 +71,8 @@ enum TTSProviderRegistry {
     static let all: [TTSProvider] = [
         DashScopeTTSProvider(),
         TencentCloudTTSProvider(),
-        XunfeiTTSProvider()
+        XunfeiTTSProvider(),
+        ElevenLabsTTSProvider()
     ]
 
     static func provider(id: String) -> TTSProvider {
