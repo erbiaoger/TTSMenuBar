@@ -72,7 +72,8 @@ enum TTSProviderRegistry {
         DashScopeTTSProvider(),
         TencentCloudTTSProvider(),
         XunfeiTTSProvider(),
-        ElevenLabsTTSProvider()
+        ElevenLabsTTSProvider(),
+        VoxCPMTTSProvider()
     ]
 
     static func provider(id: String) -> TTSProvider {
@@ -90,6 +91,9 @@ enum TTSProviderError: LocalizedError {
     case webSocketClosed
     case serverError(String)
     case invalidAudioPayload
+    case invalidWAVPayload
+    case unsupportedWAVFormat
+    case missingWAVDataChunk
 
     var errorDescription: String? {
         switch self {
@@ -111,6 +115,12 @@ enum TTSProviderError: LocalizedError {
             return message
         case .invalidAudioPayload:
             return "服务端返回了无法解析的音频分片。"
+        case .invalidWAVPayload:
+            return "服务端返回的 WAV 音频格式无效。"
+        case .unsupportedWAVFormat:
+            return "仅支持单声道 PCM16 WAV 音频。"
+        case .missingWAVDataChunk:
+            return "服务端返回的 WAV 音频缺少 data 分片。"
         }
     }
 }

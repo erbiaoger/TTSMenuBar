@@ -10,6 +10,9 @@ let package = Package(
     products: [
         .executable(name: "TTSMenuBar", targets: ["TTSMenuBar"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-testing.git", from: "0.15.0")
+    ],
     targets: [
         .executableTarget(
             name: "TTSMenuBar",
@@ -32,6 +35,13 @@ let package = Package(
                 .linkedFramework("Carbon"),
                 .linkedFramework("Security"),
                 .linkedFramework("SwiftUI")
+            ]
+        ),
+        .testTarget(
+            name: "TTSMenuBarTests",
+            dependencies: [
+                "TTSMenuBar",
+                .product(name: "Testing", package: "swift-testing")
             ]
         )
     ]
