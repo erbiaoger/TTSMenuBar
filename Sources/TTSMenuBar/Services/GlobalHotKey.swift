@@ -3,11 +3,11 @@ import Carbon
 import Foundation
 
 final class GlobalHotKey {
-    private var hotKeyRef: EventHotKeyRef?
+    private var hotKeyRefs: [UInt32: EventHotKeyRef] = [:]
     private var eventHandler: EventHandlerRef?
-    private let callback: () -> Void
+    private let callback: (UInt32) -> Void
 
-    init(callback: @escaping () -> Void) {
+    init(callback: @escaping (UInt32) -> Void) {
         self.callback = callback
         installEventHandler()
     }
@@ -21,8 +21,26 @@ final class GlobalHotKey {
 
     func register(keyCode: UInt32, modifiers: UInt32) throws {
         unregister()
+        try register(id: 1, keyCode: keyCode, modifiers: modifiers)
+    }
 
-        let hotKeyID = EventHotKeyID(signature: fourCharCode("TTSM"), id: 1)
+    func register(_ registrations: [HotKeyRegistration]) throws {
+        unregister()
+
+        do {
+            for registration in registrations {
+                try register(id: registration.id, keyCode: registration.keyCode, modifiers: registration.modifiers)
+            }
+        } catch {
+            unregister()
+            throw error
+        }
+    }
+
+    private func register(id: UInt32, keyCode: UInt32, modifiers: UInt32) throws {
+        var hotKeyRef: EventHotKeyRef?
+
+        let hotKeyID = EventHotKeyID(signature: fourCharCode("TTSM"), id: id)
         let status = RegisterEventHotKey(
             keyCode,
             modifiers,
@@ -35,13 +53,14 @@ final class GlobalHotKey {
         guard status == noErr else {
             throw HotKeyError.registrationFailed(status)
         }
+        hotKeyRefs[id] = hotKeyRef
     }
 
     func unregister() {
-        if let hotKeyRef {
+        for hotKeyRef in hotKeyRefs.values {
             UnregisterEventHotKey(hotKeyRef)
-            self.hotKeyRef = nil
         }
+        hotKeyRefs.removeAll()
     }
 
     private func installEventHandler() {
@@ -50,10 +69,22 @@ final class GlobalHotKey {
 
         InstallEventHandler(
             GetApplicationEventTarget(),
-            { _, _, userData in
+            { _, event, userData in
                 guard let userData else { return noErr }
                 let hotKey = Unmanaged<GlobalHotKey>.fromOpaque(userData).takeUnretainedValue()
-                hotKey.callback()
+                var hotKeyID = EventHotKeyID()
+                if let event {
+                    GetEventParameter(
+                        event,
+                        EventParamName(kEventParamDirectObject),
+                        EventParamType(typeEventHotKeyID),
+                        nil,
+                        MemoryLayout<EventHotKeyID>.size,
+                        nil,
+                        &hotKeyID
+                    )
+                }
+                hotKey.callback(hotKeyID.id)
                 return noErr
             },
             1,
@@ -62,6 +93,12 @@ final class GlobalHotKey {
             &eventHandler
         )
     }
+}
+
+struct HotKeyRegistration: Hashable {
+    let id: UInt32
+    let keyCode: UInt32
+    let modifiers: UInt32
 }
 
 enum HotKeyError: LocalizedError {

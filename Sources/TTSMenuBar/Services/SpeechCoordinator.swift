@@ -23,19 +23,19 @@ final class SpeechCoordinator {
         self.chunker = chunker
     }
 
-    func speak(_ text: String, onError: @escaping (Error) -> Void, onFinished: @escaping () -> Void) {
+    func speak(_ text: String, profile: TTSProfile, onError: @escaping (Error) -> Void, onFinished: @escaping () -> Void) {
         stop()
 
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                let provider = TTSProviderRegistry.provider(id: settings.providerID)
+                let provider = TTSProviderRegistry.provider(id: profile.providerID)
                 let credentials = try credentialStore.read(provider: provider)
 
                 let chunks = chunker.chunks(from: text)
                 guard !chunks.isEmpty else { throw TextSelectionError.emptySelection }
 
-                let requestedSpeed = min(max(settings.speed, 0.5), 3.0)
+                let requestedSpeed = min(max(profile.speed, 0.5), 3.0)
                 let providerSpeed = min(requestedSpeed, provider.maximumProviderSpeed)
                 let localPlaybackRate = requestedSpeed / providerSpeed
 
@@ -43,13 +43,13 @@ final class SpeechCoordinator {
                     try Task.checkCancellation()
                     let request = TTSRequest(
                         text: chunk,
-                        model: settings.model,
-                        voice: settings.voice,
+                        model: profile.model,
+                        voice: profile.voice,
                         speed: providerSpeed,
-                        format: settings.outputFormat,
-                        styleInstruction: settings.styleInstruction,
-                        volume: settings.volume,
-                        pitch: settings.pitch
+                        format: profile.outputFormat,
+                        styleInstruction: profile.styleInstruction,
+                        volume: profile.volume,
+                        pitch: profile.pitch
                     )
 
                     let stream = provider.synthesizeStream(request, credentials: credentials)

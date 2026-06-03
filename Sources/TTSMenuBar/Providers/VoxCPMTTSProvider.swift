@@ -96,7 +96,20 @@ final class VoxCPMTTSProvider: TTSProvider {
         let apiKey = try credentials.requiredValue(for: "apiKey", named: "API Key")
         let voiceID = request.voice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "claude" : request.voice
 
-        var urlRequest = URLRequest(url: baseURL.appendingPathComponent("v1/text-to-speech/\(voiceID)"))
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("v1/text-to-speech/\(voiceID)"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            throw TTSProviderError.invalidServerURL
+        }
+        components.queryItems = [
+            URLQueryItem(name: "output_format", value: "wav")
+        ]
+        guard let url = components.url else {
+            throw TTSProviderError.invalidServerURL
+        }
+
+        var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"
         urlRequest.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -119,18 +132,26 @@ final class VoxCPMTTSProvider: TTSProvider {
         return decoded.pcm
     }
 
-    private func requestBody(for request: TTSRequest) throws -> Data {
-        var payload: [String: Any] = [
-            "text": request.text,
-            "model": request.model,
-            "response_format": "wav",
-            "sample_rate": Int(pcmSampleRate),
-            "stream": false
-        ]
-
+    func requestBody(for request: TTSRequest) throws -> Data {
+        var payload: [String: Any] = ["text": request.text]
         let styleInstruction = request.styleInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
         if !styleInstruction.isEmpty {
-            payload["instruction"] = styleInstruction
+            payload["control_instruction"] = styleInstruction
+        }
+
+        var voiceSettings: [String: Any] = [:]
+        if abs(request.speed - 1.0) > 0.001 {
+            let timesteps = max(1, min(100, Int(round(10.0 / request.speed))))
+            voiceSettings["inference_timesteps"] = timesteps
+        }
+        if request.volume != 50 {
+            voiceSettings["normalize"] = request.volume >= 50
+        }
+        if request.pitch != 1.0 {
+            voiceSettings["cfg_value"] = max(1.0, min(3.0, request.pitch * 2.0))
+        }
+        if !voiceSettings.isEmpty {
+            payload["voice_settings"] = voiceSettings
         }
 
         return try JSONSerialization.data(withJSONObject: payload)

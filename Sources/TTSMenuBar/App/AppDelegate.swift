@@ -15,14 +15,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hotKey: GlobalHotKey?
     private var cancellables = Set<AnyCancellable>()
     private var currentProvider: TTSProvider {
-        TTSProviderRegistry.provider(id: settings.providerID)
+        TTSProviderRegistry.provider(id: selectedProfile.providerID)
+    }
+    private var selectedProfile: TTSProfile {
+        settings.selectedProfile
     }
 
-    private lazy var speakMenuItem = NSMenuItem(
-        title: "朗读选中文本",
-        action: #selector(toggleSpeech),
-        keyEquivalent: ""
-    )
+    private var speakMenuItems: [TTSProfile.ID: NSMenuItem] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         sanitizeCurrentSettings()
@@ -65,15 +64,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setupHotKey() {
         if hotKey == nil {
-            hotKey = GlobalHotKey { [weak self] in
+            hotKey = GlobalHotKey { [weak self] hotKeyID in
                 DispatchQueue.main.async {
-                    self?.toggleSpeech()
+                    self?.handleHotKey(id: hotKeyID)
                 }
             }
         }
 
         do {
-            try hotKey?.register(keyCode: settings.keyCode, modifiers: settings.modifiers)
+            try hotKey?.register(TTSProfile.ID.allCases.map {
+                HotKeyRegistration(id: hotKeyRegistrationID(for: $0), keyCode: $0.keyCode, modifiers: $0.modifiers)
+            })
             refreshMenuTitle()
         } catch {
             showError(error)
@@ -81,22 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func observeShortcutChanges() {
-        settings.$keyCode
-            .dropFirst()
-            .sink { [weak self] _ in self?.setupHotKey() }
-            .store(in: &cancellables)
-
-        settings.$modifiers
-            .dropFirst()
-            .sink { [weak self] _ in self?.setupHotKey() }
-            .store(in: &cancellables)
-
-        settings.$model
-            .dropFirst()
-            .sink { [weak self] _ in self?.rebuildMenu() }
-            .store(in: &cancellables)
-
-        settings.$providerID
+        settings.$profiles
             .dropFirst()
             .sink { [weak self] _ in
                 self?.sanitizeCurrentSettings()
@@ -104,29 +90,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
 
-        settings.$speed
+        settings.$selectedProfileID
             .dropFirst()
-            .sink { [weak self] _ in self?.rebuildMenu() }
+            .sink { [weak self] _ in
+                self?.sanitizeCurrentSettings()
+                self?.rebuildMenu()
+            }
             .store(in: &cancellables)
     }
 
     private func sanitizeCurrentSettings() {
-        let provider = currentProvider
-        let modelIDs = provider.listModels().map(\.id)
-        if !modelIDs.contains(settings.model) {
-            settings.model = provider.defaultModel
-        }
+        for profileID in TTSProfile.ID.allCases {
+            let profile = settings.profile(profileID)
+            let provider = TTSProviderRegistry.provider(id: profile.providerID)
+            var sanitized = profile
 
-        let voices = provider.listVoices(model: settings.model)
-        if !voices.contains(where: { $0.id == settings.voice }), let firstVoice = voices.first {
-            settings.voice = firstVoice.id
+            let modelIDs = provider.listModels().map(\.id)
+            if !modelIDs.contains(sanitized.model) {
+                sanitized.model = provider.defaultModel
+            }
+
+            let voices = provider.listVoices(model: sanitized.model)
+            if !voices.contains(where: { $0.id == sanitized.voice }), let firstVoice = voices.first {
+                sanitized.voice = firstVoice.id
+            }
+
+            if sanitized != profile {
+                settings.updateProfile(profileID) { $0 = sanitized }
+            }
         }
     }
 
     private func refreshMenuTitle() {
-        let suffix = settings.shortcutDescription
         let isSpeaking = speechCoordinator?.isSpeaking ?? false
-        speakMenuItem.title = isSpeaking ? "停止朗读 (\(suffix))" : "朗读选中文本 (\(suffix))"
+        for profileID in TTSProfile.ID.allCases {
+            let title = isSpeaking ? "停止朗读" : "朗读选中文本 - \(profileID.displayName)"
+            speakMenuItems[profileID]?.title = "\(title) (\(profileID.shortcutDescription))"
+        }
     }
 
     private func rebuildMenu() {
@@ -134,10 +134,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let menu = statusMenu else { return }
         menu.removeAllItems()
 
-        speakMenuItem.target = self
-        menu.addItem(speakMenuItem)
+        for profileID in TTSProfile.ID.allCases {
+            let speakItem = speakMenuItems[profileID] ?? NSMenuItem()
+            speakItem.target = self
+            speakItem.action = #selector(toggleSpeechFromMenu(_:))
+            speakItem.representedObject = profileID.rawValue
+            speakMenuItems[profileID] = speakItem
+            menu.addItem(speakItem)
+        }
         menu.addItem(NSMenuItem.separator())
 
+        menu.addItem(makeProfileMenuItem())
         menu.addItem(makeProviderMenuItem())
         menu.addItem(makeModelMenuItem())
         menu.addItem(makeSpeedMenuItem())
@@ -156,6 +163,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quitItem)
     }
 
+    private func makeProfileMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "编辑配置: \(selectedProfile.name)", action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: "编辑配置")
+
+        for profileID in TTSProfile.ID.allCases {
+            let profileItem = NSMenuItem(
+                title: "\(profileID.displayName) (\(profileID.shortcutDescription))",
+                action: #selector(selectProfile(_:)),
+                keyEquivalent: ""
+            )
+            profileItem.target = self
+            profileItem.representedObject = profileID.rawValue
+            profileItem.state = profileID == settings.selectedProfileIdentifier ? .on : .off
+            submenu.addItem(profileItem)
+        }
+
+        item.submenu = submenu
+        return item
+    }
+
     private func makeProviderMenuItem() -> NSMenuItem {
         let item = NSMenuItem(title: "服务商: \(currentProvider.displayName)", action: nil, keyEquivalent: "")
         let submenu = NSMenu(title: "服务商")
@@ -168,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
             providerItem.target = self
             providerItem.representedObject = provider.id
-            providerItem.state = provider.id == settings.providerID ? .on : .off
+            providerItem.state = provider.id == selectedProfile.providerID ? .on : .off
             submenu.addItem(providerItem)
         }
 
@@ -178,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func makeModelMenuItem() -> NSMenuItem {
         let provider = currentProvider
-        let currentModel = provider.listModels().first(where: { $0.id == settings.model })
+        let currentModel = provider.listModels().first(where: { $0.id == selectedProfile.model })
         let item = NSMenuItem(title: "模型", action: nil, keyEquivalent: "")
         let submenu = NSMenu(title: "模型")
 
@@ -190,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
             modelItem.target = self
             modelItem.representedObject = model.id
-            modelItem.state = model.id == settings.model ? .on : .off
+            modelItem.state = model.id == selectedProfile.model ? .on : .off
             submenu.addItem(modelItem)
         }
 
@@ -203,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func makeSpeedMenuItem() -> NSMenuItem {
         let item = NSMenuItem(
-            title: "速度: \(settings.speed.formatted(.number.precision(.fractionLength(2))))x",
+            title: "速度: \(selectedProfile.speed.formatted(.number.precision(.fractionLength(2))))x",
             action: nil,
             keyEquivalent: ""
         )
@@ -217,7 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
             speedItem.target = self
             speedItem.representedObject = speed
-            speedItem.state = abs(speed - settings.speed) < 0.001 ? .on : .off
+            speedItem.state = abs(speed - selectedProfile.speed) < 0.001 ? .on : .off
             submenu.addItem(speedItem)
         }
 
@@ -229,7 +256,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         rebuildMenu()
     }
 
-    @objc private func toggleSpeech() {
+    @objc private func toggleSpeechFromMenu(_ sender: NSMenuItem) {
+        guard let rawProfileID = sender.representedObject as? String,
+              let profileID = TTSProfile.ID(rawValue: rawProfileID) else {
+            return
+        }
+        toggleSpeech(profileID: profileID)
+    }
+
+    private func handleHotKey(id: UInt32) {
+        guard let profileID = TTSProfile.ID.allCases.first(where: { hotKeyRegistrationID(for: $0) == id }) else {
+            return
+        }
+        toggleSpeech(profileID: profileID)
+    }
+
+    private func toggleSpeech(profileID: TTSProfile.ID) {
         guard let speechCoordinator else { return }
 
         if speechCoordinator.isSpeaking {
@@ -242,8 +284,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             do {
                 let text = try await selectionService.selectedText()
+                let profile = settings.profile(profileID)
                 await MainActor.run {
-                    speechCoordinator.speak(text, onError: { [weak self] error in
+                    speechCoordinator.speak(text, profile: profile, onError: { [weak self] error in
                         self?.refreshMenuTitle()
                         self?.showError(error)
                     }, onFinished: { [weak self] in
@@ -294,7 +337,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func selectProvider(_ sender: NSMenuItem) {
         guard let providerID = sender.representedObject as? String else { return }
-        settings.providerID = providerID
+        settings.updateSelectedProfile { $0.providerID = providerID }
+        sanitizeCurrentSettings()
+        rebuildMenu()
+    }
+
+    @objc private func selectProfile(_ sender: NSMenuItem) {
+        guard let rawProfileID = sender.representedObject as? String,
+              let profileID = TTSProfile.ID(rawValue: rawProfileID) else {
+            return
+        }
+        settings.selectProfile(profileID)
         sanitizeCurrentSettings()
         rebuildMenu()
     }
@@ -305,18 +358,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func selectModel(_ sender: NSMenuItem) {
         guard let modelID = sender.representedObject as? String else { return }
-        settings.model = modelID
+        settings.updateSelectedProfile { $0.model = modelID }
 
         let voices = currentProvider.listVoices(model: modelID)
-        if !voices.contains(where: { $0.id == settings.voice }), let firstVoice = voices.first {
-            settings.voice = firstVoice.id
+        if !voices.contains(where: { $0.id == selectedProfile.voice }), let firstVoice = voices.first {
+            settings.updateSelectedProfile { $0.voice = firstVoice.id }
         }
         rebuildMenu()
     }
 
     @objc private func selectSpeed(_ sender: NSMenuItem) {
         guard let speed = sender.representedObject as? Double else { return }
-        settings.speed = speed
+        settings.updateSelectedProfile { $0.speed = speed }
         rebuildMenu()
     }
 
@@ -330,5 +383,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = error.localizedDescription
         alert.alertStyle = .warning
         alert.runModal()
+    }
+}
+
+private func hotKeyRegistrationID(for profileID: TTSProfile.ID) -> UInt32 {
+    switch profileID {
+    case .current:
+        return 1
+    case .chinese:
+        return 2
     }
 }

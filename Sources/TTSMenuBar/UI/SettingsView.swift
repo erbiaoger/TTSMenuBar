@@ -8,13 +8,16 @@ struct SettingsView: View {
     let selectionService: TextSelectionService
     let onShortcutChanged: () -> Void
 
-    @StateObject private var shortcutRecorder = ShortcutRecorder()
     @State private var credentialValues: [String: String] = [:]
     @State private var statusMessage = ""
     @State private var isValidating = false
 
+    private var profile: TTSProfile {
+        settings.selectedProfile
+    }
+
     private var provider: TTSProvider {
-        providers.first { $0.id == settings.providerID } ?? providers[0]
+        providers.first { $0.id == profile.providerID } ?? providers[0]
     }
 
     private var models: [TTSModel] {
@@ -22,18 +25,27 @@ struct SettingsView: View {
     }
 
     private var voices: [TTSVoice] {
-        provider.listVoices(model: settings.model)
+        provider.listVoices(model: profile.model)
     }
 
     var body: some View {
         Form {
+            Section("配置") {
+                Picker("当前编辑", selection: selectedProfileBinding()) {
+                    ForEach(TTSProfile.ID.allCases) { profileID in
+                        Text(profileID.displayName).tag(profileID.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
             Section("服务商") {
-                Picker("当前服务商", selection: $settings.providerID) {
+                Picker("当前服务商", selection: profileStringBinding(\.providerID)) {
                     ForEach(providers, id: \.id) { provider in
                         Text(provider.displayName).tag(provider.id)
                     }
                 }
-                .onChange(of: settings.providerID) { _ in
+                .onChange(of: profile.providerID) { _ in
                     ensureValidModel()
                     ensureValidVoice()
                     loadCredentials()
@@ -64,16 +76,16 @@ struct SettingsView: View {
             }
 
             Section("语音") {
-                Picker("模型", selection: $settings.model) {
+                Picker("模型", selection: profileStringBinding(\.model)) {
                     ForEach(models) { model in
                         Text("\(model.name) (\(model.transport.rawValue))").tag(model.id)
                     }
                 }
-                .onChange(of: settings.model) { _ in
+                .onChange(of: profile.model) { _ in
                     ensureValidVoice()
                 }
 
-                Picker("音色", selection: $settings.voice) {
+                Picker("音色", selection: profileStringBinding(\.voice)) {
                     ForEach(voices) { voice in
                         Text("\(voice.name) - \(voice.language)").tag(voice.id)
                     }
@@ -81,38 +93,37 @@ struct SettingsView: View {
 
                 HStack {
                     Text("速度")
-                    Slider(value: $settings.speed, in: 0.5...3.0, step: 0.05)
-                    Text(settings.speed, format: .number.precision(.fractionLength(2)))
+                    Slider(value: profileDoubleBinding(\.speed), in: 0.5...3.0, step: 0.05)
+                    Text(profile.speed, format: .number.precision(.fractionLength(2)))
                         .frame(width: 48, alignment: .trailing)
                 }
 
-                Picker("输出格式", selection: $settings.outputFormat) {
+                Picker("输出格式", selection: profileStringBinding(\.outputFormat)) {
                     Text("PCM").tag("pcm")
                     Text("WAV").tag("wav")
                 }
 
-                TextField("风格指令", text: $settings.styleInstruction, axis: .vertical)
+                TextField("风格指令", text: profileStringBinding(\.styleInstruction), axis: .vertical)
                     .lineLimit(2...4)
             }
 
             Section("高级设置") {
-                Stepper("音量：\(settings.volume)", value: $settings.volume, in: 0...100)
+                Stepper("音量：\(profile.volume)", value: profileIntBinding(\.volume), in: 0...100)
                 HStack {
                     Text("音高")
-                    Slider(value: $settings.pitch, in: 0.5...2.0, step: 0.05)
-                    Text(settings.pitch, format: .number.precision(.fractionLength(2)))
+                    Slider(value: profileDoubleBinding(\.pitch), in: 0.5...2.0, step: 0.05)
+                    Text(profile.pitch, format: .number.precision(.fractionLength(2)))
                         .frame(width: 48, alignment: .trailing)
                 }
             }
 
             Section("快捷键") {
-                HStack {
-                    Text(settings.shortcutDescription)
-                    Spacer()
-                    Button(shortcutRecorder.isRecording ? "按下新快捷键..." : "录制快捷键") {
-                        shortcutRecorder.start(settings: settings) {
-                            onShortcutChanged()
-                        }
+                ForEach(TTSProfile.ID.allCases) { profileID in
+                    HStack {
+                        Text(profileID.displayName)
+                        Spacer()
+                        Text(profileID.shortcutDescription)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -129,7 +140,7 @@ struct SettingsView: View {
                     selectionService.promptForAccessibilityPermission()
                 }
 
-                Text("选中文本会发送给当前云端服务商进行 AI 语音合成。API Key 保存在 macOS Keychain。")
+                Text("选中文本会发送给当前配置使用的云端服务商进行 AI 语音合成。API Key 按服务商共享并保存在 macOS Keychain。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -148,6 +159,47 @@ struct SettingsView: View {
             ensureValidVoice()
             loadCredentials()
         }
+    }
+
+    private func selectedProfileBinding() -> Binding<String> {
+        Binding(
+            get: { settings.selectedProfileID },
+            set: { newValue in
+                if let profileID = TTSProfile.ID(rawValue: newValue) {
+                    settings.selectProfile(profileID)
+                    ensureValidModel()
+                    ensureValidVoice()
+                    loadCredentials()
+                }
+            }
+        )
+    }
+
+    private func profileStringBinding(_ keyPath: WritableKeyPath<TTSProfile, String>) -> Binding<String> {
+        Binding(
+            get: { profile[keyPath: keyPath] },
+            set: { newValue in
+                settings.updateSelectedProfile { $0[keyPath: keyPath] = newValue }
+            }
+        )
+    }
+
+    private func profileDoubleBinding(_ keyPath: WritableKeyPath<TTSProfile, Double>) -> Binding<Double> {
+        Binding(
+            get: { profile[keyPath: keyPath] },
+            set: { newValue in
+                settings.updateSelectedProfile { $0[keyPath: keyPath] = newValue }
+            }
+        )
+    }
+
+    private func profileIntBinding(_ keyPath: WritableKeyPath<TTSProfile, Int>) -> Binding<Int> {
+        Binding(
+            get: { profile[keyPath: keyPath] },
+            set: { newValue in
+                settings.updateSelectedProfile { $0[keyPath: keyPath] = newValue }
+            }
+        )
     }
 
     private func credentialBinding(for fieldID: String) -> Binding<String> {
@@ -210,44 +262,14 @@ struct SettingsView: View {
     }
 
     private func ensureValidModel() {
-        if !models.contains(where: { $0.id == settings.model }) {
-            settings.model = provider.defaultModel
+        if !models.contains(where: { $0.id == profile.model }) {
+            settings.updateSelectedProfile { $0.model = provider.defaultModel }
         }
     }
 
     private func ensureValidVoice() {
-        if !voices.contains(where: { $0.id == settings.voice }), let first = voices.first {
-            settings.voice = first.id
+        if !voices.contains(where: { $0.id == profile.voice }), let first = voices.first {
+            settings.updateSelectedProfile { $0.voice = first.id }
         }
-    }
-}
-
-final class ShortcutRecorder: ObservableObject {
-    @Published var isRecording = false
-    private var monitor: Any?
-
-    func start(settings: AppSettings, onComplete: @escaping () -> Void) {
-        stop()
-        isRecording = true
-
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak settings] event in
-            guard let self, let settings else { return event }
-            let modifiers = HotKeyDescriptor.carbonModifiers(from: event)
-            guard modifiers != 0 else { return nil }
-
-            settings.keyCode = UInt32(event.keyCode)
-            settings.modifiers = modifiers
-            self.stop()
-            onComplete()
-            return nil
-        }
-    }
-
-    func stop() {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
-        }
-        isRecording = false
     }
 }

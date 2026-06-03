@@ -1,17 +1,17 @@
 # TTSMenuBar
 
-macOS menu bar TTS tool. Select text in any app, press the global shortcut, and the app sends the text to the configured cloud TTS provider for AI speech playback.
+macOS menu bar TTS tool. Select text in any app, press a profile shortcut, and the app sends the text to that profile's configured TTS provider for AI speech playback.
 
 ## Current Scope
 
 - Swift + SwiftUI + AppKit menu bar app.
-- Global shortcut, default `Option + Q`.
+- Two fixed reading profiles: `Control + A` for `当前配置` and `Control + Q` for `中文配置`.
 - Selected-text reading through Accessibility API, with clipboard fallback that restores the previous clipboard.
 - Multi-provider TTS support: DashScope, Tencent Cloud TTS, iFlytek TTS, ElevenLabs, and VoxCPM.
 - DashScope provider for Aliyun Bailian Qwen3-TTS realtime WebSocket synthesis and CosyVoice V3 HTTP synthesis.
 - Tencent Cloud realtime WebSocket TTS, iFlytek WebSocket online TTS, ElevenLabs HTTP streaming TTS, and VoxCPM FastAPI REST TTS providers.
 - PCM streaming playback through `AVAudioEngine`.
-- Settings window for provider credentials, model, voice, speed, style instruction, output format, shortcut, and permission status.
+- Settings window for provider credentials, per-profile model, voice, speed, style instruction, output format, fixed shortcuts, and permission status.
 - Speed control supports `0.5-3.0`; provider speed is capped to its documented range and extra speed is applied in local playback.
 - Provider credentials are stored in macOS Keychain, not plaintext files.
 
@@ -48,9 +48,14 @@ The app needs Accessibility permission for best selected-text detection. The set
 
 ## Provider Setup
 
-Open Settings from the menu bar item, choose a provider, and fill in that provider's credential fields. Credentials are saved to Keychain under service `TTSMenuBar`.
+Open Settings from the menu bar item, choose `当前配置` or `中文配置`, then edit that profile's provider, model, voice, speed, style instruction, output format, volume, and pitch.
 
-Selected text is sent to the currently selected cloud provider for AI-generated speech.
+Credentials are shared by provider and saved to Keychain under service `TTSMenuBar`. Two profiles using the same provider reuse the same credential values.
+
+Selected text is sent to the provider configured by the shortcut profile:
+
+- `Control + A`: reads with `当前配置`.
+- `Control + Q`: reads with `中文配置`.
 
 ## Supported Providers
 
